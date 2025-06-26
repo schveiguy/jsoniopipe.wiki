@@ -1,3 +1,3 @@
 Design documents:
 
-* Serialization Policy
+* [[Serialization Policy]]

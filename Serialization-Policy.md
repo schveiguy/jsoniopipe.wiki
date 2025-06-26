@@ -50,4 +50,45 @@ By default, deserialization happens according to the following rules:
 | `Nullable!T` | `Nullable!int`, `Nullable!string` | Deserializes `null` as `T.init`, or a value recursively. | |
 | `JSONValue!Char` | `JSONValue!Char` | Deserialized from any valid JSON token stream. | `extras` | 
 | struct not covered above | `struct Point { int x, y; }` | Deserialized from a JSON object, with field names mapped and values serialized recursively. Can be customized with a `fromJSON` static member function. | `IgnoredMembers`, `serializeAs`, `extras`, `ignore`, `alternateName` |
-| class or interface | `class Point { int x, y; }` | If token is `null`, set to `null`. Otherwise, derialized from a JSON object, with field names mapped and values serialized recursively. Can be customized with a `fromJSON` member function. | `IgnoredMembers`, `serializeAs`, `extras`, `optional`, `ignore`, `alternateName` |
+| class or interface | `class Point { int x, y; }` | If token is `null`, set to `null`. Otherwise, derialized from a JSON object, with field names mapped and values serialized recursively. Can be customized with a `fromJSON` static member function. | `IgnoredMembers`, `serializeAs`, `extras`, `optional`, `ignore`, `alternateName` |
+
+## Deserialization with Policy
+
+A deserialization policy can be used to customize all aspects of deserialization. A user can specify how to deserialize types, including types they do not control (and therefore cannot add special `toJSON` or `fromJSON` hooks).
+
+A policy is comprised of 2 sets of functions, along with any data that it might need over the entire serialization. What is included is entirely up to the implementor of the policy. The design of the policy system is such that you only have to define custom handlers, you should not have to define default handlers of any kind.
+
+### The dispatch template
+
+All calls should be done via the `dispatch` template. The `dispatch` template provides a fallback mechanism if a policy does not define a handler for the function call. This way, you do not need to redefine any defaults in your code.
+
+The template is needed because we need to have a slightly different behavior than default overload sets. If the hook is defined in your policy, it should call the hook. Otherwise it should call the default implementation. The reason we can't do it via overloading is because an overload set might occlude default functions, and we don't want to have to alias them in or implement shims.
+
+So instead of calling `deserializeImpl(jt, item, policy)` you would call `dispatch!"deserializeImpl"(jt, item, policy)`. The template will call the appropriate function where defined.
+
+### Implementation Hooks
+
+A `deserializeImpl` member function in a policy is used if it accepts the type being deserialized. The signature for all `deserializeImpl` functions must have a signature like:
+```d
+void deserializeImpl(T, JT)(ref JT tokenizer, ref T item);
+```
+The type itself need not be templated, but you should always accept the tokenizer via template, as iopipes can be built in any fashion.
+
+The function is responsible for deserializing the item using the tokenizer provided. All details of how this is done is left up to the policy object.
+
+Typically, the implementation should call one of the processor hooks listed below. However, this is not strictly necessary and it's always possible to override this behavior.
+
+If one decides not to use a processor function, they should make sure to properly deal with any errors in the JSON structure the same as the regular processor functions do.
+
+### Processor Functions
+
+A processor function follows the structure of the JSON tokens to call your policy's handlers. There is a processor function for each value type of a JSON input stream. When the item being deserialized expects the stream to provide a specific JSON item, you should call the appropriate function.
+
+Each of these functions accept a value to deserialize. While processing the JSON input stream, the policy object is dispatched with the type, along with a callback of the form `onXXX`. The following callbacks are used:
+
+* Object : `deserializeObject`
+* Array -> `deserializeArray`
+* string -> `deserializeString`
+* number -> `deserializeNumber`
+* boolean -> `deserializeBoolean`
+* null -> `deserializeNull`

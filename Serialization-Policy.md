@@ -2,7 +2,7 @@
 
 Serialization and Deserialization in iopipe is done via the `serialize` module. This module contains the entry points `serialize` and `deserialize`. The library offers multiple mechanisms to customize how serialization should be performed, with reasonable defaults.
 
-## Serialization
+# Serialization
 
 Serialization is done by converting data (structs/classes, etc) into valid json or json5 to be sent to an output pipe.
 
@@ -24,13 +24,13 @@ jsoniopipe handles the following types:
 | struct not covered above | `struct Point { int x, y; }` | Serialized as a JSON object, with field names mapped and values serialized recursively. Can be customized with a `toJSON` member function. | `IgnoredMembers`, `serializeAs`, `extras`, `ignore`, `alternateName` |
 | class or interface | `class Point { int x, y; }` | If null, serialized as `null`. Otherwise, serialized as a JSON object, with field names mapped and values serialized recursively. Can be customized with a `toJSON` member function. | `IgnoredMembers`, `serializeAs`, `extras`, `optional`, `ignore`, `alternateName` |
 
-### Serialization with policy
+## Serialization with policy
 
 A policy can be provided to customize the behavior of serialization.
 
 Details TBD.
 
-## Deserialization
+# Deserialization
 
 Deserialization is the population or generation of a D type given an input JSON or JSON5 stream. First the stream is parsed into JSON tokens. The stream of tokens is then passed to the deserializer.
 

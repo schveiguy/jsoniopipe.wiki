@@ -56,39 +56,56 @@ By default, deserialization happens according to the following rules:
 
 A deserialization policy can be used to customize all aspects of deserialization. A user can specify how to deserialize types, including types they do not control (and therefore cannot add special `toJSON` or `fromJSON` hooks).
 
-A policy is comprised of 2 sets of functions, along with any data that it might need over the entire serialization. What is included is entirely up to the implementor of the policy. The design of the policy system is such that you only have to define custom handlers, you should not have to define default handlers of any kind.
+The entry point is the function `deserializeItem`. This function decides how to deserialize a type. If your policy has a hook to determine how to deserialize a type, then it is used. Otherwise, a default implementation is used.
 
-### The dispatch template
+The hook for deserializing a type is named `deserializeImpl`. It is called in your policy via:
 
-All calls should be done via the `dispatch` template. The `dispatch` template provides a fallback mechanism if a policy does not define a handler for the function call. This way, you do not need to redefine any defaults in your code.
-
-The template is needed because we need to have a slightly different behavior than default overload sets. If the hook is defined in your policy, it should call the hook. Otherwise it should call the default implementation. The reason we can't do it via overloading is because an overload set might occlude default functions, and we don't want to have to alias them in or implement shims.
-
-So instead of calling `deserializeImpl(jt, item, policy)` you would call `dispatch!"deserializeImpl"(jt, item, policy)`. The template will call the appropriate function where defined.
-
-### Implementation Hooks
-
-A `deserializeImpl` member function in a policy is used if it accepts the type being deserialized. The signature for all `deserializeImpl` functions must have a signature like:
 ```d
-void deserializeImpl(T, JT)(ref JT tokenizer, ref T item);
+policy.deserializeImpl(tokenizer, item);
 ```
-The type itself need not be templated, but you should always accept the tokenizer via template, as iopipes can be built in any fashion.
 
-The function is responsible for deserializing the item using the tokenizer provided. All details of how this is done is left up to the policy object.
+If your policy does not handle the call, then the default implementation is called. For the most part, the standard deserialization is good enough. Therefore you only need to provide an implementation for any custom pieces, and let the default function do the rest.
 
-Typically, the implementation should call one of the processor hooks listed below. However, this is not strictly necessary and it's always possible to override this behavior.
+### Deserializing JSON Object with callbacks
 
-If one decides not to use a processor function, they should make sure to properly deal with any errors in the JSON structure the same as the regular processor functions do.
+The default `deserializeImpl` for structs and classes as above will actually call 3 additional policy callbacks. The three functions are:
 
-### Processor Functions
+```d
+Context onObjectBegin(ref JT tokenizer, ref T item);
+void onField(ref JT tokenizer, ref T item, string fieldname, ref Context ctx);
+void onObjectEnd(ref JT tokenizer, ref T item, ref Context ctx);
+```
 
-A processor function follows the structure of the JSON tokens to call your policy's handlers. There is a processor function for each value type of a JSON input stream. When the item being deserialized expects the stream to provide a specific JSON item, you should call the appropriate function.
+The `Context` type can be defined by the policy. This is a piece of information that is initialized and stored on the stack during deserialization per object. If you don't need any context, you still need to return something other than void. You can return `ubyte[0]` if you don't care.
 
-Each of these functions accept a value to deserialize. While processing the JSON input stream, the policy object is dispatched with the type, along with a callback of the form `onXXX`. The following callbacks are used:
+By default these have implementation at the module level that are used if these do not exist. Unlike `deserializeItem`, there is no module-level hook, simply because the use cases for overriding these functions for only one type are few. In the case where you do want to do this, you can call the module-level default in those cases.
 
-* Object : `deserializeObject`
-* Array -> `deserializeArray`
-* string -> `deserializeString`
-* number -> `deserializeNumber`
-* boolean -> `deserializeBoolean`
-* null -> `deserializeNull`
+### Deserializing JSON Array with callbacks
+
+Like objects, arrays also can have individual callbacks. Like objects, these should have 3 different functions:
+
+```d
+Context onArrayBegin(ref JT tokenizer, ref T item);
+void onArrayElement(ref JT tokenizer, ref T item, size_t idx, ref Context ctx);
+void onArrayEnd(ref JT tokenizer, ref T item, ref Context ctx);
+```
+
+Note that the `onArrayElement` function accepts the *array type* for `T`, not the element type. This allows the array callback to determine how the element is initialized.
+
+Default callback functions are used if not defined by the policy (like objects).
+
+## Examples for using a policy
+
+An example for using a policy to override deserialization of a `DateTime` type from a JSON string.
+
+```d
+struct DateTimePolicy {
+   void deserializeImpl(JT)(ref JT tokenizer, ref DateTime item) {
+       auto jsonItem = tokenizer.nextSignificant
+            .jsonExpect(JSONToken.String, "Parsing " ~ T.stringof);
+       item = DateTime.fromISOExtString(extractString!string(jsonItem, tokenizer.chain));
+   }
+}
+```
+
+This only overrides the deserialization of `DateTime` and not other struct types. You can send this policy down to the deserializer, and any time it is deserializing a `DateTime` type, it will call this hook instead of the default one.

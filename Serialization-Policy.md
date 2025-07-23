@@ -68,7 +68,7 @@ If your policy does not handle the call, then the default implementation is call
 
 ### Deserializing JSON Object with callbacks
 
-The default `deserializeImpl` for structs and classes as above will actually call 3 additional policy callbacks. The three functions are:
+Any type being deserialized from a JSON object can use the callback mechanism to deserialize. This mechanism uses the entry point `deserializeObject(policy, tokenizer, item)`. This function validates the object structure from JSON and calls the following three callback functions:
 
 ```d
 Context onObjectBegin(ref JT tokenizer, ref T item);
@@ -80,19 +80,21 @@ The `Context` type can be defined by the policy. This is a piece of information 
 
 By default these have implementation at the module level that are used if these do not exist. Unlike `deserializeItem`, there is no module-level hook, simply because the use cases for overriding these functions for only one type are few. In the case where you do want to do this, you can call the module-level default in those cases.
 
+The default `deserializeImpl` for structs and classes as above will actually call 3 additional policy callbacks.
+
 ### Deserializing JSON Array with callbacks
 
-Like objects, arrays also can have individual callbacks. Like objects, these should have 3 different functions:
+Arrays or array-like structures can use a callback system to deserialize. An entry point for this can be called via `deserializeArray(policy, tokenizer, item)`. The three callback functions are:
 
 ```d
 Context onArrayBegin(ref JT tokenizer, ref T item);
 void onArrayElement(ref JT tokenizer, ref T item, size_t idx, ref Context ctx);
-void onArrayEnd(ref JT tokenizer, ref T item, ref Context ctx);
+void onArrayEnd(ref JT tokenizer, ref T item, size_t length, ref Context ctx);
 ```
 
 Note that the `onArrayElement` function accepts the *array type* for `T`, not the element type. This allows the array callback to determine how the element is initialized.
 
-Default callback functions are used if not defined by the policy (like objects).
+By default, static arrays use the `deserializeArray` callback mechanism. Dynamic arrays use the `deserializeArray` mechanism into a `std.array.Appender`, and then assign the resulting array data to the item.
 
 ## Examples for using a policy
 

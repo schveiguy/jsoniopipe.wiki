@@ -47,7 +47,7 @@ By default, deserialization happens according to the following rules:
 | arrays | `int[]`, `string[]`, `float[5]` | Deserializes a JSON array recursively. | |
 | enums  | `enum X { a, b}` | Deserializes a string converted to the enum. | `enumBaseType`|
 | AAs with string-like key | `int[string]` | Deserializes a JSON object recursively, with the key translated from a JSON string field name | |
-| `Nullable!T` | `Nullable!int`, `Nullable!string` | Deserializes `null` as `T.init`, or a value recursively. | |
+| `Nullable!T` | `Nullable!int`, `Nullable!string` | Deserializes `null` as `Nullable!T.init`, or a value recursively. | |
 | `JSONValue!Char` | `JSONValue!Char` | Deserialized from any valid JSON token stream. | `extras` | 
 | struct not covered above | `struct Point { int x, y; }` | Deserialized from a JSON object, with field names mapped and values serialized recursively. Can be customized with a `fromJSON` static member function. | `IgnoredMembers`, `serializeAs`, `extras`, `ignore`, `alternateName` |
 | class or interface | `class Point { int x, y; }` | If token is `null`, set to `null`. Otherwise, derialized from a JSON object, with field names mapped and values serialized recursively. Can be customized with a `fromJSON` static member function. | `IgnoredMembers`, `serializeAs`, `extras`, `optional`, `ignore`, `alternateName` |
@@ -56,19 +56,23 @@ By default, deserialization happens according to the following rules:
 
 A deserialization policy can be used to customize all aspects of deserialization. A user can specify how to deserialize types, including types they do not control (and therefore cannot add special `toJSON` or `fromJSON` hooks).
 
-The entry point is the function `deserializeItem`. This function decides how to deserialize a type. If your policy has a hook to determine how to deserialize a type, then it is used. Otherwise, a default implementation is used.
+The entry point for deserializing a type is `deserializeImpl`. If the policy defines any `deserializeItem` overloads, they will override any default implementations.
 
-The hook for deserializing a type is named `deserializeImpl`. It is called in your policy via:
+The hook is called like this:
 
 ```d
 policy.deserializeImpl(tokenizer, item);
 ```
 
-If your policy does not handle the call, then the default implementation is called. For the most part, the standard deserialization is good enough. Therefore you only need to provide an implementation for any custom pieces, and let the default function do the rest.
+**IMPORTANT**: a single `deserializeImpl` member function in a policy will override *all* `deserializeItem` calls. Therefore, you must handle all types you want to be deserialized through the policy, even if you want to forward to a default implementation. The reason it is done this way instead of using a dispatch function is because D's only tool to check for a match is `__traits(compiles)`. This means hooks that have a bug in them that causes them not to compile would fail to match, and confusingly the library would pick the default implementation without any indication of what is wrong.
+
+The recommended mechanism to hook calls is to define a single function template, and use `static if` to distinguish implementations, with an ultimate call to the default `deserializeImpl` if desired.
+
+All `deserializeImpl` default implementations are public for this reason.
 
 ### Deserializing JSON Object with callbacks
 
-Any type being deserialized from a JSON object can use the callback mechanism to deserialize. This mechanism uses the entry point `deserializeObject(policy, tokenizer, item)`. This function validates the object structure from JSON and calls the following three callback functions:
+Any type being deserialized from a JSON object can use the callback mechanism to deserialize. This mechanism uses the entry point `deserializeObject(policy, tokenizer, item)`. This function validates the object structure from JSON and calls the following three policy callback functions:
 
 ```d
 Context onObjectBegin(ref JT tokenizer, ref T item);
@@ -78,9 +82,9 @@ void onObjectEnd(ref JT tokenizer, ref T item, ref Context ctx);
 
 The `Context` type can be defined by the policy. This is a piece of information that is initialized and stored on the stack during deserialization per object. If you don't need any context, you still need to return something other than void. You can return `ubyte[0]` if you don't care.
 
-By default these have implementation at the module level that are used if these do not exist. Unlike `deserializeItem`, there is no module-level hook, simply because the use cases for overriding these functions for only one type are few. In the case where you do want to do this, you can call the module-level default in those cases.
+If you do not provide these callbacks, then a default callback is used.
 
-The default `deserializeImpl` for structs and classes as above will actually call 3 additional policy callbacks.
+The default `deserializeImpl` for structs and classes as above will use the `deserializeObject` entry point function.
 
 ### Deserializing JSON Array with callbacks
 
@@ -92,22 +96,30 @@ void onArrayElement(ref JT tokenizer, ref T item, size_t idx, ref Context ctx);
 void onArrayEnd(ref JT tokenizer, ref T item, size_t length, ref Context ctx);
 ```
 
-Note that the `onArrayElement` function accepts the *array type* for `T`, not the element type. This allows the array callback to determine how the element is initialized.
+Note that the `onArrayElement` function accepts the *array type* as `T`, not the element type. This allows the array callbacks to determine how the element is initialized.
 
-By default, static arrays use the `deserializeArray` callback mechanism. Dynamic arrays use the `deserializeArray` mechanism into a `std.array.Appender`, and then assign the resulting array data to the item.
+By default, static arrays use the `deserializeArray` callback mechanism. Dynamic arrays by default use the `deserializeArray` mechanism into a `std.array.Appender`, and then assign the resulting array data to the item.
 
 ## Examples for using a policy
 
 An example for using a policy to override deserialization of a `DateTime` type from a JSON string.
 
 ```d
-struct DateTimePolicy {
-   void deserializeImpl(JT)(ref JT tokenizer, ref DateTime item) {
-       auto jsonItem = tokenizer.nextSignificant
-            .jsonExpect(JSONToken.String, "Parsing " ~ T.stringof);
-       item = DateTime.fromISOExtString(extractString!string(jsonItem, tokenizer.chain));
-   }
+struct DTStringPolicy {
+    void deserializeImpl(JT, T)(ref JT tokenizer, ref T item) {
+        static if (is(T == DateTime))
+        {
+            // Deserialize DateTime from a string
+            auto jsonItem = tokenizer.nextSignificant
+                .jsonExpect(JSONToken.String, "Parsing DateTime");
+            item = DateTime.fromSimpleString(extractString!string(jsonItem, tokenizer.chain));
+        }
+        else {
+            // default to module behavior
+            .deserializeImpl(this, tokenizer, item);
+        };
+    }
 }
 ```
 
-This only overrides the deserialization of `DateTime` and not other struct types. You can send this policy down to the deserializer, and any time it is deserializing a `DateTime` type, it will call this hook instead of the default one.
+This only overrides the deserialization of `DateTime` and not other struct types. All others go to the standard deserializer function.

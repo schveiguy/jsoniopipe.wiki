@@ -56,7 +56,7 @@ By default, deserialization happens according to the following rules:
 
 A deserialization policy can be used to customize all aspects of deserialization. A user can specify how to deserialize types, including types they do not control (and therefore cannot add special `toJSON` or `fromJSON` hooks).
 
-The entry point for deserializing a type is `deserializeImpl`. If the policy defines any `deserializeItem` overloads, they will override any default implementations.
+The entry point for deserializing a type is `deserializeImpl`.
 
 The hook is called like this:
 
@@ -64,7 +64,7 @@ The hook is called like this:
 policy.deserializeImpl(tokenizer, item);
 ```
 
-**IMPORTANT**: a single `deserializeImpl` member function in a policy will override *all* `deserializeItem` calls. Therefore, you must handle all types you want to be deserialized through the policy, even if you want to forward to a default implementation. The reason it is done this way instead of using a dispatch function is because D's only tool to check for a match is `__traits(compiles)`. This means hooks that have a bug in them that causes them not to compile would fail to match, and confusingly the library would pick the default implementation without any indication of what is wrong.
+**IMPORTANT**: a single `deserializeImpl` member function in a policy will override *all* `deserializeImpl` calls. Therefore, you must handle all types you want to be deserialized through the policy, even if you want to forward to a default implementation. The reason it is done this way instead of using a dispatch function is because D's only tool to check for a match is `__traits(compiles)`. This means hooks that have a bug in them that causes them not to compile would fail to match, and confusingly the library would pick the default implementation without any indication of what is wrong.
 
 The recommended mechanism to hook calls is to define a single function template, and use `static if` to distinguish implementations, with an ultimate call to the default `deserializeImpl` if desired.
 
